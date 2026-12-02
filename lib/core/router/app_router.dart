@@ -1,8 +1,15 @@
+import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../features/auth/presentation/login_screen.dart';
 import '../../features/device_scan/presentation/scanner_home_screen.dart';
 import '../../features/device_scan/presentation/scanner_login_screen.dart';
+import '../../features/field_payments/presentation/collect_payment_screen.dart';
+import '../../features/field_payments/presentation/collection_requests_screen.dart';
+import '../../features/field_payments/presentation/customer_login_screen.dart';
+import '../../features/field_payments/presentation/customer_portal_screen.dart';
+import '../../features/field_payments/presentation/customer_search_screen.dart';
+import '../../features/field_payments/presentation/field_payments_home_screen.dart';
 import '../../features/closing/presentation/closing_list_screen.dart';
 import '../../features/closing/presentation/closing_request_detail_screen.dart';
 import '../../features/closing/presentation/closing_success_screen.dart';
@@ -90,6 +97,22 @@ abstract final class Routes {
   /// fallback). Not the guarded installation list: see
   /// PendingAuthorizationListScreen for why this is a separate route.
   static const pendingAuthorization = '/requests/pending-authorization';
+
+  /// Customer login + portal (D26 — customer receipt view). A separate
+  /// session (`customer.*` keys) with its own login screen, like the
+  /// scanner login: a customer session goes to the portal, never to the
+  /// employee dashboard.
+  static const customerLogin = '/customer-login';
+  static const customerPortal = '/customer/portal';
+
+  /// Field Payments collector flow (D26): home, customer search, collect
+  /// form, collection requests. Employee session only, and the dashboard
+  /// tile is additionally gated on the `field_payment.collect`
+  /// permission (the routes themselves are backend-scoped by token).
+  static const fieldPaymentsHome = '/field-payments';
+  static const fieldPaymentsSearch = '/field-payments/search';
+  static const collectPayment = '/field-payments/collect';
+  static const collectionRequests = '/field-payments/requests';
 
   /// Concrete detail path for a given request id.
   static String surveyDetailFor(String id) => '/survey/requests/$id';
@@ -193,18 +216,26 @@ GoRouter buildAppRouter({required SecureStorage storage}) {
       }
       final loggedIn = await storage.isLoggedIn();
       final scannerLoggedIn = await storage.isScannerLoggedIn();
+      final customerLoggedIn = await storage.isCustomerLoggedIn();
       final onLogin = state.matchedLocation == Routes.login;
       final onScannerLogin = state.matchedLocation == Routes.scannerLogin;
       final onScannerHome = state.matchedLocation == Routes.scannerHome;
+      final onCustomerLogin = state.matchedLocation == Routes.customerLogin;
+      final onCustomerPortal = state.matchedLocation == Routes.customerPortal;
 
-      // Neither session exists: only the two login screens are reachable.
-      if (!loggedIn && !scannerLoggedIn) {
-        return (onLogin || onScannerLogin) ? null : Routes.login;
+      // No session at all: only the three login screens are reachable.
+      if (!loggedIn && !scannerLoggedIn && !customerLoggedIn) {
+        return (onLogin || onScannerLogin || onCustomerLogin)
+            ? null
+            : Routes.login;
       }
       // Staff login while a session already exists goes to that session's
-      // home (employee → dashboard, scanner-only → scanner home).
+      // home (employee → dashboard, scanner-only → scanner home,
+      // customer-only → customer portal).
       if (onLogin) {
-        return loggedIn ? Routes.dashboard : Routes.scannerHome;
+        if (loggedIn) return Routes.dashboard;
+        if (scannerLoggedIn) return Routes.scannerHome;
+        return Routes.customerPortal;
       }
       // Scanner login is ALWAYS reachable: never bounce away from it here.
       // The two logins are independent entry points for two independent
@@ -226,15 +257,34 @@ GoRouter buildAppRouter({required SecureStorage storage}) {
       if (onScannerLogin) {
         return null;
       }
+      // Customer login is ALWAYS reachable, mirroring the scanner login:
+      // the form is only ever reached by an explicit tap on the
+      // "Customer login? Sign in here" link, and an employee-signed-in
+      // user must still be able to reach it (the customer session is
+      // independent — signing in as a customer never touches the
+      // employee token). The screen itself is the gate: its _tryRestore
+      // forwards a live customer session to the portal, otherwise it
+      // shows the form.
+      if (onCustomerLogin) {
+        return null;
+      }
       // Scanner home needs a scanner session only — an employee-only
-      // session goes to the dashboard instead of the scanner home.
+      // session goes to the dashboard instead of the scanner home, and a
+      // customer-only session goes to the portal.
       if (onScannerHome && !scannerLoggedIn) {
-        return Routes.dashboard;
+        return loggedIn ? Routes.dashboard : Routes.customerPortal;
+      }
+      // Customer portal needs a customer session only — anyone without
+      // one signs in as a customer (the employee token is untouched).
+      if (onCustomerPortal && !customerLoggedIn) {
+        return Routes.customerLogin;
       }
       // Employee routes need the employee session: a scanner-only session
-      // belongs on the scanner home, not the dashboard.
+      // belongs on the scanner home, a customer-only session on the
+      // customer portal, not the dashboard.
       if (!loggedIn) {
-        return scannerLoggedIn ? Routes.scannerHome : Routes.login;
+        if (scannerLoggedIn) return Routes.scannerHome;
+        return Routes.customerPortal;
       }
       return null;
     },
@@ -248,6 +298,57 @@ GoRouter buildAppRouter({required SecureStorage storage}) {
       GoRoute(
         path: Routes.scannerHome,
         builder: (context, state) => const ScannerHomeScreen(),
+      ),
+      GoRoute(
+        path: Routes.customerLogin,
+        builder: (context, state) => const CustomerLoginScreen(),
+      ),
+      GoRoute(
+        path: Routes.customerPortal,
+        builder: (context, state) => const CustomerPortalScreen(),
+      ),
+      // Field Payments collector flow (D26) — employee session only
+      // (redirect above); the dashboard tile is additionally gated on the
+      // `field_payment.collect` permission. The data is backend-scoped by
+      // the employee token, like the tickets list.
+      GoRoute(
+        path: Routes.fieldPaymentsHome,
+        builder: (context, state) => const FieldPaymentsHomeScreen(),
+      ),
+      GoRoute(
+        path: Routes.fieldPaymentsSearch,
+        builder: (context, state) => const CustomerSearchScreen(),
+      ),
+      GoRoute(
+        path: Routes.collectPayment,
+        builder: (context, state) {
+          // Only ever pushed from the customer search with the customer +
+          // invoices in `extra`. A deep link (or a restored route) without
+          // them renders an honest error instead of crashing on a null
+          // invoice list.
+          final args = state.extra is CollectPaymentArgs
+              ? state.extra as CollectPaymentArgs
+              : null;
+          if (args == null || args.invoices.isEmpty) {
+            return Scaffold(
+              appBar: AppBar(title: const Text('Collect payment')),
+              body: const Center(
+                child: Padding(
+                  padding: EdgeInsets.all(32),
+                  child: Text(
+                    'Open this from a customer search to collect a payment.',
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+              ),
+            );
+          }
+          return CollectPaymentScreen(args: args);
+        },
+      ),
+      GoRoute(
+        path: Routes.collectionRequests,
+        builder: (context, state) => const CollectionRequestsScreen(),
       ),
       GoRoute(path: Routes.dashboard, builder: (context, state) => const DashboardShell()),
       // New connection request (ISPFINAL Phase C). Protected route — the

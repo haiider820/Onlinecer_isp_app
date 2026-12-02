@@ -9,6 +9,7 @@ import '../../core/theme/field_ops_design_tokens.dart';
 import '../../core/theme/theme_mode_provider.dart';
 import '../../features/auth/presentation/providers.dart';
 import '../../features/dashboard/presentation/dashboard_tiles_providers.dart';
+import '../../features/field_payments/presentation/field_payments_providers.dart';
 import '../../features/lookups/presentation/sub_branch_providers.dart';
 import '../../features/notifications/presentation/notification_providers.dart';
 import '../../features/survey/presentation/dashboard_providers.dart';
@@ -22,13 +23,14 @@ import 'ops_widgets.dart';
 /// D20 layout (approved 2026-11-27, per the 3rd reference screenshot):
 /// a compact header (employee name + team, settings gear, logout), five
 /// count tiles (Connection Flow, My Tickets, Inventory Items, Waiting ONUs,
-/// ONU Authorization) and one primary "+ New request" button. No greeting
-/// hero, no GPS strip, no stat row, no Recent Requests — the team's queue
-/// stays reachable through the tiles (see [_DashboardBody] for the exact
-/// per-tile target). The data comes from the tile providers
-/// (`dashboard_tiles_providers.dart`), one endpoint per tile; the header
-/// still comes from the shared [dashboardSummaryProvider]
-/// (`GET /dashboard`).
+/// ONU Authorization) — plus a sixth, Field Payments, visible only when
+/// the session permissions contain `field_payment.collect` (D26) — and one
+/// primary "+ New request" button. No greeting hero, no GPS strip, no stat
+/// row, no Recent Requests — the team's queue stays reachable through the
+/// tiles (see [_DashboardBody] for the exact per-tile target). The data
+/// comes from the tile providers (`dashboard_tiles_providers.dart`), one
+/// endpoint per tile; the header still comes from the shared
+/// [dashboardSummaryProvider] (`GET /dashboard`).
 ///
 /// D22 (2026-11-27, Haider's UI fixes — layout only, no data/logic
 /// change): the tile count+label sits in a fixed-width (76dp since D25,
@@ -91,6 +93,11 @@ class TeamDashboardScreen extends ConsumerWidget {
     ref.invalidate(dashboardInventoryCountProvider);
     ref.invalidate(dashboardWaitingOnuCountProvider);
     ref.invalidate(dashboardPendingAuthorizationProvider);
+    // D26: the Field Payments tile count reads the custody provider — a
+    // pull-to-refresh must update it too, not just the five D20 tiles.
+    ref.invalidate(fieldPaymentsHomeProvider);
+    ref.invalidate(collectionRequestsProvider);
+    ref.invalidate(fieldPaymentsCustodyProvider);
     await ref.read(dashboardSummaryProvider.future);
   }
 
@@ -271,6 +278,11 @@ class _NotificationBellAction extends ConsumerWidget {
 ///   pending-authorization list ([Routes.pendingAuthorization]) (D25: the
 ///   installation-assigned queue the count derives from — before D25 it
 ///   fell back to the team's request list).
+/// * Field Payments → the collector home ([Routes.fieldPaymentsHome])
+///   (D26: visible ONLY when the session permissions contain
+///   `field_payment.collect` — the count is the custody total in whole
+///   rupees, labelled "Rs in custody"; an unauthorized user never sees
+///   the tile at all).
 class _DashboardBody extends ConsumerWidget {
   const _DashboardBody({
     required this.summary,
@@ -429,6 +441,17 @@ class _DashboardBody extends ConsumerWidget {
                     }
                   },
                 ),
+
+                // ── Field Payments (D26) ──
+                // Visible ONLY when the session permissions contain
+                // `field_payment.collect` (canCollectFieldPaymentsProvider).
+                // An unauthorized user never sees a dead tile; while the
+                // gate is still loading the tile stays hidden too.
+                if (ref.watch(canCollectFieldPaymentsProvider).valueOrNull ==
+                    true) ...[
+                  const SizedBox(height: 10),
+                  _FieldPaymentsTile(),
+                ],
               ],
             ),
           ),
@@ -646,6 +669,31 @@ class _DashboardTile extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Field Payments tile (D26): the collector home entry. A separate widget
+/// (not an inline tile in [_DashboardBody]) so the custody provider is
+/// only watched when the permission gate has already admitted the tile —
+/// an unauthorized user never triggers a `GET /field-payments/home` call
+/// just by opening the dashboard. The count is the custody total in whole
+/// rupees; a failed fetch renders 0 like every other tile.
+class _FieldPaymentsTile extends ConsumerWidget {
+  const _FieldPaymentsTile();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return _DashboardTile(
+      title: 'Field Payments',
+      icon: Icons.payments_outlined,
+      style: const _TileStyle(
+        light: Color(0xFF0D9488),
+        dark: Color(0xFF2DD4BF),
+      ),
+      count: ref.watch(fieldPaymentsCustodyProvider),
+      label: 'Rs in custody',
+      onTap: () => context.push(Routes.fieldPaymentsHome),
     );
   }
 }

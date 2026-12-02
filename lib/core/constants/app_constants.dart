@@ -96,6 +96,22 @@ abstract final class Endpoints {
   static String notificationRead(String id) => '/notifications/$id/read';
   static String get notificationReadAll => '/notifications/read-all';
   static String notificationOpen(String id) => '/notifications/$id/open';
+
+  // Field payments — collector flow (D26). Base URL already includes
+  // `/api/mobile`; these are relative paths like every other endpoint.
+  static String get fieldPaymentsHome => '/field-payments/home';
+  static String get fieldPaymentsSearch => '/field-payments/customers/search';
+  static String fieldPaymentCustomerInvoices(String customerId) =>
+      '/field-payments/customers/$customerId/invoices';
+  static String get fieldPaymentsCollect => '/field-payments/collect';
+  static String get fieldPaymentsRequests => '/field-payments/requests';
+
+  // Customer portal (D26): customer login + receipt view. The portal
+  // endpoint needs the CUSTOMER token (ApiClient.customer), never the
+  // employee token — an employee token gets 403 "not linked to a
+  // customer profile".
+  static String get customerLogin => '/customer/login';
+  static String get customerPortal => '/customer/portal';
 }
 
 /// Backend status strings that drive per-team request queues. Each team's list

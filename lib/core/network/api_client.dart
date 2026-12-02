@@ -34,6 +34,17 @@ class ApiClient {
     return client;
   }
 
+  /// Third client instance for the customer-portal session (D26): same
+  /// base URL, own interceptor reading `customer.token`. A customer 401
+  /// clears ONLY the customer session — never the employee or scanner
+  /// session.
+  factory ApiClient.customer({required SecureStorage storage}) {
+    final dio = _buildDio();
+    final client = ApiClient._(dio, storage.clearCustomerSession);
+    dio.interceptors.add(CustomerAuthInterceptor(storage));
+    return client;
+  }
+
   /// Shared Dio setup: base URL, timeouts, JSON headers, debug logging.
   ///
   /// LogInterceptor defaults log request AND response headers
@@ -217,6 +228,24 @@ class ScannerAuthInterceptor extends Interceptor {
   @override
   void onRequest(RequestOptions options, RequestInterceptorHandler handler) async {
     final token = await _storage.getScannerToken();
+    if (token != null && token.isNotEmpty) {
+      options.headers['Authorization'] = 'Bearer $token';
+    }
+    handler.next(options);
+  }
+}
+
+/// Customer-session counterpart of [AuthInterceptor] (D26): attaches the
+/// customer bearer token (`customer.token`) and never touches the employee
+/// or scanner token.
+class CustomerAuthInterceptor extends Interceptor {
+  CustomerAuthInterceptor(this._storage);
+
+  final SecureStorage _storage;
+
+  @override
+  void onRequest(RequestOptions options, RequestInterceptorHandler handler) async {
+    final token = await _storage.getCustomerToken();
     if (token != null && token.isNotEmpty) {
       options.headers['Authorization'] = 'Bearer $token';
     }

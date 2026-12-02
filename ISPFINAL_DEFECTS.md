@@ -767,3 +767,301 @@ Haider's request (2026-11-27 ~10:33 PKT, approved ~10:46 PKT with the BARCODE sc
 4. **Waiting ONUs:** tap → global screen (Wah OLT + its waiting count); tap the OLT → its waiting rows expand, read-only (no authorize buttons there); "Refresh from OLT" re-discovers.
 5. **ONU Authorization:** with 0 pending → the pending-authorization list (honest empty, installation queue); with a pending request → its stage-aware detail (same as before).
 6. D21/D22/D23/D24 phone checks still apply on the same build — see their sections above.
+
+---
+
+## D26 — Mobile Customer Payment and Receipt API (collector + customer portal)
+
+Haider (2026-12-02 22:38 PKT) pasted the "Mobile Customer Payment and Receipt
+API" spec (base `/api/mobile`, Bearer token required; collector endpoints also
+require an active employee with the `field_payment.collect` permission) and
+said: "Ye check karo implemented hay k nhi agr nhi hay to kar do isko
+implement" — check if it is implemented, and if not, implement it. Luna's
+audit found **zero** implementation in the app (no `field-payments` / `collect`
+/ `receipt` / customer-portal refs in `lib/`), while the backend was already
+live with real data (see "Live facts" below). Haider approved BOTH halves
+(2026-12-02 22:45 PKT, "Dono banao — collector + customer portal bhi").
+
+### Live facts (verified by Luna 2026-12-02, new base, survey test account)
+
+- `GET /field-payments/home` → 200. `data.custody_minor: 352500`,
+  `custody_display: "PKR 3,525.00"`, `currency: "PKR"`, `recent_requests: [{id:
+  "fce8a601-877a-4ccd-8f2a-abd3ffbf7a04", customer_name: "Bilal Mehmood",
+  customer_number: "2026-0012", invoice_number: "INV-00012", amount_minor:
+  352500, amount_display: "3,525.00", method: "CASH", status: "APPROVED",
+  receipt_number: "REC-LIFVW0ESTH", custody_status: "HELD_BY_EMPLOYEE",
+  rejection_reason: null, created_at: "2026-09-16T03:59:23.000000Z"}]`.
+- `GET /field-payments/customers/search?q=2026-0012` → 200. Customer Bilal
+  Mehmood (`id: ed177d5a-d96f-469b-9144-42e04da2987d`, phone 0321-7945638,
+  address "House 45, Street 21, F-10/1, Islamabad", area F-10, status
+  ACTIVE) + **3 UNPAID invoices** (INV-000018 / INV-000024 / INV-000029, each
+  `total_minor: 350000`, `balance_minor: 350000`, `amount_display:
+  "3,500.00"`, due 2026-10-08 / 2026-11-08 / 2026-12-08). `q=03070000001`
+  → 200 `{message: "No customer was found.", data: null}`.
+- `GET /field-payments/requests?per_page=20` → 200, same row shape as
+  `home.recent_requests`, plus `meta: {current_page, per_page, ...}`.
+- `POST /field-payments/collect` — **never called live** (a write; would
+  create a real pending collection). Spec: `{customer_id, invoice_id,
+  amount, method, notes}`; methods CASH, BANK_TRANSFER, CARD, EASYPAISA,
+  JAZZCASH, OTHER; amount cannot exceed the invoice balance; creates a
+  **PENDING** collection request (`PENDING_ACCOUNT_APPROVAL`) — it does NOT
+  mark the invoice paid; the receipt number is generated only at Accounts
+  approval, never at collection. The response is parsed leniently (shape
+  never seen live).
+- `POST /customer/login` — empty-body probe → 422 requiring email +
+  password. Success shape untested (no customer credentials exist); parsed
+  leniently, token at the top level like the employee login. The customer
+  email looks like a generated portal address (e.g.
+  `2026-0012@malik-it-services.portal.local`).
+- `GET /customer/portal` with an **employee** token → **403** ("This token
+  is not linked to a customer profile."). Route exists; needs the customer
+  token. Spec shape: `{latest_invoice, latest_payment, recent_payments}`;
+  each payment carries `receipt_number`, `reference`, `amount_minor`,
+  `method`, `status`, `received_at`, allocated invoices. Parsed leniently.
+- The spec's auth line says `POST /mobile/login` — a spec typo; the real
+  path is `/api/mobile/login` (the app base already includes `/api/mobile`).
+  Relative `Endpoints` constants are used throughout.
+- The survey account HAS `field_payment.collect` + `menu:employee.
+  field-payments.index` in its 15 live permissions (from `GET /me`
+  top-level `permissions`). `GET /me` returns `permissions` at the top
+  level, so the gate can be refreshed from `/me`, not just login.
+
+### A. Collector (employee side)
+
+- **Dashboard tile "Field Payments"** — full-width like the D25 tiles,
+  teal accent, count = custody in whole rupees, label "Rs in custody".
+  Visible **ONLY** when the session permissions contain
+  `field_payment.collect` (gate: `canCollectFieldPaymentsProvider`, which
+  reads the stored permission list — persisted at login from
+  `response.permissions` and refreshed from `GET /me` top-level
+  `permissions` on boot; stored under `employee.permissions` in secure
+  storage, wiped on logout/401 with the rest of the employee keys). Without
+  the permission the tile does not exist at all — never a dead tile.
+  The tile is a separate `_FieldPaymentsTile` ConsumerWidget, so the home
+  endpoint is only called when the gate admits it.
+- **Field Payments home** (`/field-payments`): custody hero card
+  (server `custody_display` where present, else `formatMinorPrice`) +
+  recent collection requests (status chips, receipt only when present) +
+  pinned "Collect a payment" primary (Rule 12) + "View all requests".
+- **Customer search** (`/field-payments/search`): one search field (hint:
+  customer number, national ID or phone), search-on-button-tap only.
+  Result: customer card (name, number, phone, area, address, status) +
+  **payable invoices only** (UNPAID / PARTIALLY_PAID / OVERDUE — a PAID
+  invoice is parsed but never offered). No match → the honest empty state
+  ("No customer was found. Check the number and try again.").
+- **Collect form** (`/field-payments/collect`): invoice picker (payable
+  only), amount field in PKR, method dropdown (6 methods, default CASH),
+  optional notes. **Client-side validation BEFORE any network call**
+  (`CollectValidation.validate`): amount > 0, ≤ the selected invoice's
+  `balance_minor` (error names the balance, e.g. "Amount cannot be more
+  than the invoice balance (Rs 3,500)."), invoice + method required; an
+  invoice with no balance skips the max check (the server enforces it).
+  Submit → `POST /collect` with exactly `{customer_id, invoice_id, amount,
+  method, notes}` (amount sent as a number, e.g. `1500.0`). Double-submit
+  guard (D23 pattern): a second submit while one is in flight fires no
+  second POST. On success the screen shows the **honest pending state**
+  ("Payment submitted" / "Pending Accounts approval — the receipt is
+  generated after approval"), never "paid", with "View requests" (primary)
+  + "Collect another payment". After submit the controller invalidates the
+  home + requests + custody providers (D24 `refreshAfterStageSubmit`
+  pattern — same idea, applied in the collect controller itself).
+- **Collection requests list** (`/field-payments/requests`): page 1, 20
+  rows (the spec's own `per_page`), pull-to-refresh; status chips
+  (PENDING / APPROVED / REJECTED), receipt number only when present,
+  rejection reason only when present.
+
+### B. Customer portal
+
+- **Customer login** (`/customer-login`) — a link "Customer login? Sign in
+  here" under the scanner link on the staff login screen. Follows the
+  SCANNER-login precedent exactly: separate screen (Rule 14 family mirror
+  of the scanner login, hint `2026-0012@malik-it-services.portal.local`),
+  separate session keys `customer.*` (token, tokenType, expiresAt,
+  customerId, customerName, customerNumber) in secure storage, scoped
+  logout that clears **only** the customer keys and never touches the
+  employee token. **Customer login NEVER overwrites the employee token**
+  (repository test proves it). Silent restore where the API allows: there
+  is no customer `/me` endpoint, so restore is token-presence based and
+  the portal fetch is the live proof — a 401 there means "session expired,
+  sign in again". **Customer logout is local-only** — the spec has NO
+  customer logout endpoint.
+- **Router** (`app_router.dart`): mirrors the scanner redirect-branch
+  pattern (`onScannerLogin` always returns `null`). `onCustomerLogin`
+  always returns `null`; the customer login screen itself gates via
+  restore. A customer session → the customer portal and never the employee
+  dashboard; an employee session is unaffected (portal with an employee
+  session redirects to customer login; dashboard with a customer-only
+  session redirects to the portal). Employee routes with no employee
+  session still redirect to the scanner home / customer portal as before;
+  the customer login screen stays reachable with an employee session (so a
+  customer can sign in on a shared device without the employee logging
+  out).
+- **Customer portal** (`/customer/portal`): header (customer name •
+  number), latest invoice card (number, status, total, balance, due date),
+  latest payment + receipt card (receipt number as the hero line,
+  reference, method, status, received date, "Applied to: INV-…" lines),
+  recent payments list with allocated invoices. Empty states are honest
+  ("No invoice yet.", "No payment yet."). Logout icon + confirm dialog.
+- **Money:** server display strings where present (`custody_display`,
+  `amount_display`), else `formatMinorPrice` ("Rs X,XXX", no decimals) —
+  the existing app convention.
+- **Customer token plumbing:** `ApiClient.customer` factory + a
+  `CustomerAuthInterceptor` that reads `customer.token` and, on 401,
+  clears **only** the customer session (never the employee one).
+
+### Files created
+
+- `lib/models/field_payment.dart` — hand-written lenient models (no
+  codegen): `FieldPaymentCustomer`, `PayableInvoice` (`isPayable`,
+  `displayBalance`), `CollectionRequest`, `FieldPaymentsHome`
+  (`custodyRupees`, `displayCustody`), `CustomerSearchResult`
+  (`payableInvoices`), `CollectionRequestsPage`, `CustomerPayment`,
+  `CustomerAllocatedInvoice`, `CustomerPortal`, `CustomerLoginResponse`,
+  `CollectPaymentResult`, `CollectValidation.validate`,
+  `CollectPaymentMethod` (6 constants + labels).
+- `lib/features/field_payments/data/field_payments_network.dart` — Dio
+  network interface + impl on the employee `ApiClient`.
+- `lib/features/field_payments/data/field_payments_repository.dart` —
+  `FieldPaymentsRepository` + `FieldPaymentsRepositoryImpl`.
+- `lib/features/field_payments/data/customer_portal_network.dart` —
+  customer login + portal fetch on the customer `ApiClient`.
+- `lib/features/field_payments/data/customer_portal_repository.dart` —
+  `CustomerPortalRepository` (login saves `customer.*` keys, token-presence
+  restore, local-only logout).
+- `lib/features/field_payments/presentation/field_payments_providers.dart`
+  — home/search/invoices/requests providers, `canCollectFieldPaymentsProvider`
+  gate, `fieldPaymentsCustodyProvider` (tile count, whole rupees),
+  `CollectController` (D23 double-submit guard + `CollectValidation` +
+  post-submit invalidation).
+- `lib/features/field_payments/presentation/customer_portal_providers.dart`
+  — customer `ApiClient`/network/repository providers,
+  `CustomerAuthController` (D1 logout dance), `customerSessionProvider`,
+  `customerPortalProvider`.
+- `lib/features/field_payments/presentation/field_payments_home_screen.dart`
+  — custody hero + recent collections + pinned collect primary.
+- `lib/features/field_payments/presentation/customer_search_screen.dart` —
+  search + customer card + payable invoices.
+- `lib/features/field_payments/presentation/collect_payment_screen.dart` —
+  invoice picker, amount PKR, method dropdown, notes, validation error
+  banner, honest pending success view.
+- `lib/features/field_payments/presentation/collection_requests_screen.dart`
+  — page 1, 20 rows, status chips, receipt/rejection only when present.
+- `lib/features/field_payments/presentation/customer_login_screen.dart` —
+  Rule 14 family mirror of the scanner login; `_tryRestore` → portal.
+- `lib/features/field_payments/presentation/customer_portal_screen.dart` —
+  latest invoice / latest payment + receipt / recent payments.
+- `test/field_payments/field_payment_models_test.dart` — 12 tests, real
+  live fixtures (home custody 352500 / REC-LIFVW0ESTH, Bilal Mehmood + 3
+  UNPAID invoices, no-match, PAID-not-payable, requests page, portal spec
+  shape, customer-login token parse, collect pending result).
+- `test/field_payments/collect_validation_test.dart` — 12 tests
+  (`CollectValidation`: over-balance blocked with "Rs 3,500" in the error,
+  exact balance allowed, zero/negative/missing blocked, no-balance skips
+  the max check; `CollectController` with a fake network: 0 calls on
+  invalid input, exactly 1 POST with the spec body on valid input, success
+  state is pending, double-submit guard).
+- `test/field_payments/permission_gate_test.dart` — 4 tests (tile shows
+  with custody 3525 when permitted, hidden when not, tap opens the
+  collector home, gate reads the stored permission list).
+- `test/field_payments/customer_routing_test.dart` — 10 tests (router:
+  no session → portal redirects to staff login; customer session → portal
+  renders, never the dashboard; employee session → portal redirects to
+  customer login; customer-only → dashboard redirects to the portal;
+  customer login reachable with an employee session; staff-login link
+  reaches the customer form; repository: login never overwrites the
+  employee token, login with no employee session, no-token response
+  throws, customer logout clears only the customer keys).
+- `test/field_payments/field_payments_screens_test.dart` — 5 tests (home
+  renders custody + requests, pending shows no receipt; search shows the
+  customer + payable invoices only and the honest no-match message;
+  requests list shows status chips + receipt + rejection reason; portal
+  shows latest invoice/payment/receipt).
+
+### Files modified
+
+- `lib/core/constants/app_constants.dart` — `Endpoints`: `fieldPaymentsHome`,
+  `fieldPaymentsSearch`, `fieldPaymentsCustomerInvoices`,
+  `fieldPaymentsCollect`, `fieldPaymentsRequests`, `customerLogin`,
+  `customerPortal`.
+- `lib/core/network/api_client.dart` — `ApiClient.customer` factory +
+  `CustomerAuthInterceptor` (reads `customer.token`; 401 → clears only
+  the customer session).
+- `lib/core/storage/secure_storage.dart` — new `employee.permissions` key
+  (JSON list) in `_employeeKeys`; new `customer.*` keys +
+  `saveCustomerSession` / `getCustomerToken*` / `isCustomerLoggedIn` /
+  `hasExpiredCustomerToken` / `verifyCustomerSessionPersistence` /
+  `clearCustomerSession`.
+- `lib/features/auth/data/auth_repository.dart` — persists
+  `response.permissions` in `_saveSession`; refreshes permissions from
+  `/me` top-level `permissions` in `fetchMeAndRefreshSession`.
+- `lib/core/router/app_router.dart` — routes `customerLogin`
+  (`/customer-login`), `customerPortal` (`/customer/portal`),
+  `fieldPaymentsHome` (`/field-payments`), `fieldPaymentsSearch`
+  (`/field-payments/search`), `collectPayment` (`/field-payments/collect`,
+  null-extra fallback error view), `collectionRequests`
+  (`/field-payments/requests`); redirect branches for the customer session
+  (see "Router" above).
+- `lib/features/auth/presentation/login_screen.dart` — "Customer login?
+  Sign in here" link under the scanner link.
+- `lib/shared/widgets/team_dashboard_screen.dart` — Field Payments tile
+  after ONU Authorization, gated on
+  `canCollectFieldPaymentsProvider.valueOrNull == true`, teal `_TileStyle`
+  (0xFF0D9488 / 0xFF2DD4BF), count = custody rupees, label "Rs in
+  custody"; `_refresh` also invalidates home/requests/custody providers;
+  doc comments updated to six tiles.
+
+### Verification (VM, 2026-12-02)
+
+- `flutter analyze --no-pub lib` — **No issues found**.
+- New D26 tests — **43 pass / 0 fail** (`test/field_payments/`, 5 files).
+- Full suite `flutter test --no-pub` — **577 pass / 1 fail** (D25 baseline
+  534 + 43 new; the 1 fail is the pre-existing
+  `test/installation/complete_installation_flow_test.dart` compile failure
+  — imports nonexistent `RequestDetailScreen`; untouched, re-confirmed by
+  running it alone: `+0 -1`).
+- `lib/models/connection_request.g.dart` line 68 hand-edit intact:
+  `'item_requests': instance.itemRequests?.map((e) => e.toJson()).toList(),`
+- Untouched: pubspec.yaml / pubspec.lock, android/, ios/, all
+  `.freezed.dart` / `.g.dart` (no build_runner run, no codegen), the
+  base URL (already `https://ttsn.onlinecer.com/api/mobile`).
+
+### Known limits (honest, by design)
+
+- Collection requests list is **page 1 only** (20 rows — the spec's own
+  `per_page`); no pagination yet.
+- Customer logout is **local-only** (no customer logout endpoint in the
+  spec); customer restore is token-presence based (no customer `/me`
+  endpoint — the portal fetch is the live proof).
+- `POST /collect` and customer login + portal **response shapes were never
+  seen live** (write / no customer credentials) — parsed leniently; if the
+  backend returns different keys, the screens degrade to empty states,
+  never a crash.
+- The dashboard tile gate reads the **stored** permission list; a
+  permission granted server-side after login appears after an app restart
+  (boot `GET /me` refresh), not instantly.
+
+### D26 — phone checks (for Haider, after push + build)
+
+1. **Collector tile:** as the survey account (has `field_payment.collect`)
+   the dashboard shows a sixth tile "Field Payments" with the custody
+   count (live: 3525, "Rs in custody"); as an account WITHOUT the
+   permission the tile must not appear at all.
+2. **Field Payments home:** custody card shows "PKR 3,525.00"; recent
+   requests show Bilal Mehmood / INV-00012 / Approved / receipt
+   REC-LIFVW0ESTH.
+3. **Search:** search `2026-0012` → Bilal Mehmood + 3 UNPAID invoices
+   (INV-000018/24/29, balance 3,500.00 each); tap one → collect form.
+   Search a wrong number → "No customer was found."
+4. **Real collect (new base):** collect PKR 1,500 on INV-000018 with
+   method CASH → the screen must say **"Pending Accounts approval"**,
+   NOT paid; the amount must be ≤ the balance (try over-balance first —
+   it must be blocked in the app before any network call); after Accounts
+   approves, the receipt number must appear in the requests list.
+5. **Customer login + portal:** sign in with a real customer account
+   (portal email + password) → the portal shows the latest invoice,
+   latest payment + receipt (receipt number, reference, method, status,
+   received date), recent payments with allocated invoices. The employee
+   session must still work afterwards (customer login must not log the
+   employee out).
+6. D21–D25 phone checks still apply on the same build — see their sections
+  above.

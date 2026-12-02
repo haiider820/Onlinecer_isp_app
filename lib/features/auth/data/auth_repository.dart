@@ -59,6 +59,14 @@ class AuthRepository {
         ? Employee.fromJson(Map<String, Object?>.from(employeeMap))
         : null;
 
+    // D26: GET /me returns the same top-level `permissions` list as login
+    // — refresh the stored list here so the Field Payments tile gate stays
+    // correct after an app update restores a session without a fresh login.
+    final rawPermissions = map['permissions'] ?? data?['permissions'];
+    if (rawPermissions is List) {
+      await _storage.savePermissions(rawPermissions.whereType<String>().toList());
+    }
+
     if (employee != null) {
       await _storage.updateEmployeeContext(
         employeeId: employee.id,
@@ -117,6 +125,11 @@ class AuthRepository {
       subBranchId: _branchId(employee?.subBranch),
       subBranchName: _branchName(employee?.subBranch),
     );
+
+    // D26: persist the login permission list so the Field Payments tile
+    // gate can read it without a network call. A null list clears any
+    // stale value from a previous login.
+    await _storage.savePermissions(response.permissions);
 
     // Readiness gate: the login is only successful once the token (and team
     // context) are confirmed readable from storage. Until this returns, the
