@@ -342,15 +342,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                 onPressed: () => context.go(Routes.scannerLogin),
                                 child: const Text('Device scanner? Sign in here'),
                               ),
-                              // Customer entry (D26): same pattern as the
-                              // scanner link — a plain text link, never a
-                              // second CTA. The customer session is
-                              // independent; signing in as a customer never
-                              // touches the employee token.
-                              TextButton(
-                                onPressed: () => context.go(Routes.customerLogin),
-                                child: const Text('Customer login? Sign in here'),
-                              ),
                             ],
                           ),
                         ),

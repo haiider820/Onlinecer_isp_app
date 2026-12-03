@@ -1065,3 +1065,186 @@ live with real data (see "Live facts" below). Haider approved BOTH halves
    employee out).
 6. D21–D25 phone checks still apply on the same build — see their sections
   above.
+
+## D27 — Remove customer login + customer portal (collector flow stays)
+
+Haider (2026-12-02 23:33 PKT) asked the backend developer, who said there
+is **no customer login and no customer dashboard**. The real feature is
+only: search by customer number → show the pending bill. That is the
+collector flow D26 already built (Field Payments tile → search → customer
++ payable invoices), so nothing new is needed for it. Haider decided
+(2026-12-02 ~23:34 PKT): **remove the customer login/portal from the
+app**. The D26 customer half was built on the pasted spec's word; the
+backend developer is the authority on what the backend does, and an
+unusable login in the app would be a dead button that always fails.
+
+Note on the live evidence: the `/customer/login` route does answer (an
+empty-body probe returned 422 requiring email + password), so the route
+exists — but no customer account exists to prove a successful login, and
+the backend developer says the feature does not exist. The removal stands
+regardless of the route answering.
+
+### What was removed (customer half only)
+
+- **6 files deleted:** `lib/features/field_payments/data/customer_portal_network.dart`,
+  `lib/features/field_payments/data/customer_portal_repository.dart`,
+  `lib/features/field_payments/presentation/customer_login_screen.dart`,
+  `lib/features/field_payments/presentation/customer_portal_screen.dart`,
+  `lib/features/field_payments/presentation/customer_portal_providers.dart`,
+  `test/field_payments/customer_routing_test.dart`.
+- `lib/core/router/app_router.dart`: the 2 customer routes
+  (`/customer-login`, `/customer/portal`) and the customer redirect
+  branches (`onCustomerLogin`, `onCustomerPortal`, `customerLoggedIn`)
+  are gone. The redirect is back to two sessions only (employee +
+  scanner): no session → only the two login screens; staff login with a
+  session → that session's home; scanner home without a scanner session
+  → dashboard (employee) or login. The 4 collector routes are untouched.
+- `lib/features/auth/presentation/login_screen.dart`: the "Customer
+  login? Sign in here" link is gone. Staff login + the "Device scanner?
+  Sign in here" link are untouched.
+- `lib/core/network/api_client.dart`: `ApiClient.customer` factory +
+  `CustomerAuthInterceptor` removed (verified by grep: nothing else
+  used them).
+- `lib/core/storage/secure_storage.dart`: the `customer.*` keys
+  (`_kCustomerToken`, `_kCustomerTokenType`, `_kCustomerExpiresAt`,
+  `_kCustomerId`, `_kCustomerName`, `_kCustomerNumber`), the
+  `_customerKeys` list, and the whole customer-session section
+  (`saveCustomerSession`, `getCustomerToken*`, `hasExpiredCustomerToken`,
+  `isCustomerLoggedIn`, `verifyCustomerSessionPersistence`,
+  `clearCustomerSession`) removed. The employee `_employeeKeys` list and
+  the scanner session are untouched.
+- `lib/core/constants/app_constants.dart`: the 2 customer endpoints
+  (`/customer/login`, `/customer/portal`) removed. All field-payments
+  endpoints stay.
+- `lib/models/field_payment.dart`: `CustomerPortal`, `CustomerPayment`,
+  `CustomerAllocatedInvoice`, `CustomerLoginResponse` removed. Kept:
+  `FieldPaymentCustomer`, `PayableInvoice`, `CollectionRequest`,
+  `FieldPaymentsHome`, `CustomerSearchResult`, `CollectionRequestsPage`,
+  `CollectPaymentResult`, `CollectValidation`, `CollectPaymentMethod`.
+- Tests: `CustomerPortal` + `CustomerLoginResponse` groups (4 tests) and
+  the `_portalMap` fixture removed from
+  `test/field_payments/field_payment_models_test.dart`; the
+  `CustomerPortalScreen` group (1 test) and the `_portal` fixture
+  removed from `test/field_payments/field_payments_screens_test.dart`.
+  All collector tests stay (models, collect validation, permission gate,
+  collector screens).
+
+### What stays (collector flow — the feature Haider actually wants)
+
+The "Field Payments" dashboard tile + `field_payment.collect`
+permission gate, home (custody), customer search, collect form +
+validation, requests list, permissions persist/refresh in
+`auth_repository.dart`, all field-payments endpoints/providers. The
+D26 phone checks 1–4 still apply; **D26 phone check 5 (customer login +
+portal) is VOID** — there is no customer login to test anymore.
+
+### Orphan files on the remote branch (PC must delete after pull)
+
+Snapshot pushes cannot record deletions, so the 6 deleted files will
+stay as orphans on `feature/kit-navy-redesign` (harmless: nothing
+imports them; the APK build does not compile `test/` files). After
+pulling the D27 tip, delete them on the PC:
+
+```powershell
+Remove-Item lib/features/field_payments/data/customer_portal_network.dart, lib/features/field_payments/data/customer_portal_repository.dart, lib/features/field_payments/presentation/customer_login_screen.dart, lib/features/field_payments/presentation/customer_portal_screen.dart, lib/features/field_payments/presentation/customer_portal_providers.dart, test/field_payments/customer_routing_test.dart
+```
+
+(Same pattern as the D23 `login_loading.json` deletion and the push-3
+orphan note.)
+
+### Verification
+
+- `flutter analyze --no-pub lib test/field_payments/` → No issues found.
+- `test/field_payments/` → 28 pass / 0 fail (D26 had 43; exactly the 15
+  removed customer tests are gone: 10 routing + 4 models + 1 screen).
+- Full suite → 562 pass / 1 fail (D26 baseline 577 − 15 removed
+  customer tests). The 1 fail is the pre-existing
+  `test/installation/complete_installation_flow_test.dart` compile
+  failure — file untouched.
+- Grep: zero `CustomerPortal` / `CustomerPayment` /
+  `CustomerAllocatedInvoice` / `CustomerLoginResponse` / `CustomerSession`
+  / `customerSessionProvider` / `customerPortalProvider` /
+  `ApiClient.customer` / `CustomerAuthInterceptor` / `isCustomerLoggedIn`
+  / `clearCustomerSession` / `saveCustomerSession` / `getCustomerToken` /
+  `Routes.customerLogin` / `Routes.customerPortal` / `/customer/` refs in
+  `lib/` or `test/field_payments/`. The word "customer" remains only
+  inside the collector flow itself (`FieldPaymentCustomer`, customer
+  search, customer number) and the pre-existing domain usage (customer
+  name/number on requests, tickets, closing) — all untouched.
+- `lib/models/connection_request.g.dart` line 68 hand-edit intact.
+- No codegen, no build_runner run, no pubspec.yaml/lock changes, no new
+  dependencies, no android/ios edits.
+
+### D27 — phone checks (for Haider, after push + build)
+
+1. **Staff login screen has NO "Customer login" link** — only the
+   employee form + "Device scanner? Sign in here".
+2. **Collector flow still works end to end:** dashboard shows the
+   "Field Payments" tile (survey account, custody 3525); search
+   `2026-0012` → Bilal Mehmood + 3 UNPAID invoices; real collect PKR
+   1,500 on INV-000018, CASH → "Pending Accounts approval"; requests
+   list shows the request with its status.
+3. D21–D26 phone checks (except void D26 check 5) still apply on the
+   same build.
+
+## D28 — "Total wire used (m)" is typeable, not − / + only
+
+Haider (2026-12-03 ~06:40 PKT): in the forms, the wire-used value could
+only be changed with the − / + buttons — it could not be typed. Fix it,
+then push together with D27.
+
+### What changed
+
+- `lib/shared/widgets/ops_widgets.dart` — `WireStepper` is no longer
+  display-only. The middle is now a real `TextField` bound to a
+  controller passed in from the screen (the old `value` param is gone;
+  the screen already owned a `TextEditingController`, so nothing about
+  state ownership changed). The look is unchanged: same bordered
+  container, same 48px − / + buttons, same unit label under the field,
+  same `dataLg` mono styling for the typed text; an empty field shows a
+  `0` hint (the old display showed `0` when empty).
+  - Keyboard: numeric with decimal
+    (`TextInputType.numberWithOptions(decimal: true)`).
+  - New private `_DecimalInputFormatter`: digits + a single decimal
+    point only. An invalid edit (letters, a second dot, a minus) is
+    rejected by keeping the previous value — deliberately NOT a plain
+    `FilteringTextInputFormatter.allow` with an anchored pattern, which
+    would wipe the field on a rejected keystroke.
+  - Tapping the field opens the keyboard; typing updates the same
+    controller the submit path reads, so − / + step from the typed value.
+- `lib/features/installation/presentation/complete_installation_screen.dart`
+  — the call site now passes `controller: _wireController` and an
+  `onChanged` that clears the inline `_wireError` while typing. The
+  submit path is UNCHANGED: it already validated the wire value
+  (`'Enter a valid amount (0 or more)'` when the text is non-empty but
+  unparseable or negative, and submit is blocked while that error is
+  set), and `_wireValue()` still degrades to 0. − / + behaviour is
+  byte-identical (step 1, floor at empty, clears the error).
+- `WireStepper` is used in exactly one place (the installation form);
+  `InventoryStepperRow` (item quantities) was deliberately NOT touched
+  — Haider asked only about wire used.
+
+### Verification
+
+- `flutter analyze --no-pub lib test/installation/wire_stepper_test.dart`
+  → No issues found.
+- New `test/installation/wire_stepper_test.dart` — 4 tests, all pass:
+  typing `25.5` keeps it in the field and `num.tryParse` on the same
+  controller text reads 25.5 (what submit sends); + steps `25.5` → `26.5`
+  and − back to `25.5`, with the floor at empty below zero; `abc` is
+  rejected (field stays empty) and `25.5.5` keeps the previous `25.5`;
+  empty field shows the `0` hint + `METERS` label.
+- Full suite → **566 pass / 1 fail** (562 baseline + 4 new D28 tests).
+  The 1 fail is the pre-existing
+  `test/installation/complete_installation_flow_test.dart` compile
+  failure — file untouched.
+- `lib/models/connection_request.g.dart` line 68 hand-edit intact.
+- No codegen, no build_runner run, no pubspec.yaml/lock changes, no new
+  dependencies, no android/ios edits.
+
+### D28 — phone check (for Haider, after push + build)
+
+1. Installation form → "Total wire used (m)": tap the middle field,
+   type `25.5` — it stays. Tap + → `26.5`; tap − → `25.5`. Submit
+   sends the typed value (no 422, no wrong number).
+2. Type letters in the field — they must not appear.

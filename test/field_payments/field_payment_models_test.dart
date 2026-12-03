@@ -2,9 +2,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:isp_onlinecer/models/field_payment.dart';
 
 /// D26 model tests: every fixture below is the REAL live shape Luna
-/// verified on 2026-12-02 (home / search / requests), except the portal +
-/// collect fixtures, which follow the spec shape (never seen live: no
-/// customer credentials exist, and a collect is a write).
+/// verified on 2026-12-02 (home / search / requests), except the collect
+/// fixture, which follows the spec shape (never seen live: a collect is
+/// a write).
 
 const Map<String, Object?> _homeMap = {
   'data': {
@@ -82,54 +82,6 @@ const Map<String, Object?> _searchMap = {
 const Map<String, Object?> _noMatchMap = {
   'message': 'No customer was found.',
   'data': null,
-};
-
-const Map<String, Object?> _portalMap = {
-  'latest_invoice': {
-    'id': 'inv-latest',
-    'invoice_number': 'INV-000029',
-    'status': 'UNPAID',
-    'issue_date': '2026-12-01',
-    'due_date': '2026-12-08',
-    'total_minor': 350000,
-    'balance_minor': 350000,
-    'amount_display': '3,500.00',
-  },
-  'latest_payment': {
-    'receipt_number': 'REC-LIFVW0ESTH',
-    'reference': 'COL-2026-0001',
-    'amount_minor': 352500,
-    'method': 'CASH',
-    'status': 'APPROVED',
-    'received_at': '2026-09-16T04:10:00.000000Z',
-    'invoices': [
-      {'invoice_number': 'INV-00012', 'amount_minor': 352500},
-    ],
-  },
-  'recent_payments': [
-    {
-      'receipt_number': 'REC-LIFVW0ESTH',
-      'reference': 'COL-2026-0001',
-      'amount_minor': 352500,
-      'method': 'CASH',
-      'status': 'APPROVED',
-      'received_at': '2026-09-16T04:10:00.000000Z',
-      'invoices': [
-        {'invoice_number': 'INV-00012', 'amount_minor': 352500},
-      ],
-    },
-    {
-      'receipt_number': null,
-      'reference': 'COL-2026-0002',
-      'amount_minor': 350000,
-      'method': 'EASYPAISA',
-      'status': 'PENDING',
-      'received_at': '2026-12-01T09:00:00.000000Z',
-      'invoices': [
-        {'invoice_number': 'INV-000018', 'amount_minor': 350000},
-      ],
-    },
-  ],
 };
 
 void main() {
@@ -227,57 +179,6 @@ void main() {
       expect(page.total, 1);
       expect(page.requests.single.custodyStatus, 'HELD_BY_EMPLOYEE');
       expect(page.requests.single.rejectionReason, isNull);
-    });
-  });
-
-  group('CustomerPortal (spec shape)', () {
-    test('parses latest invoice + payment + recent payments', () {
-      final portal = CustomerPortal.fromJson(_portalMap);
-      expect(portal.latestInvoice!.invoiceNumber, 'INV-000029');
-      expect(portal.latestInvoice!.displayBalance, '3,500.00');
-      final latest = portal.latestPayment!;
-      expect(latest.receiptNumber, 'REC-LIFVW0ESTH');
-      expect(latest.reference, 'COL-2026-0001');
-      expect(latest.method, 'CASH');
-      expect(latest.status, 'APPROVED');
-      expect(latest.invoices, hasLength(1));
-      expect(latest.invoices.single.invoiceNumber, 'INV-00012');
-      expect(portal.recentPayments, hasLength(2));
-      // A pending payment has no receipt number yet — null, not a crash.
-      expect(portal.recentPayments[1].receiptNumber, isNull);
-      expect(portal.recentPayments[1].status, 'PENDING');
-    });
-
-    test('a missing envelope never throws', () {
-      final portal = CustomerPortal.fromJson(const {});
-      expect(portal.latestInvoice, isNull);
-      expect(portal.latestPayment, isNull);
-      expect(portal.recentPayments, isEmpty);
-    });
-  });
-
-  group('CustomerLoginResponse (spec shape)', () {
-    test('parses the top-level token like the employee login', () {
-      final response = CustomerLoginResponse.fromJson({
-        'message': 'Login successful.',
-        'token_type': 'Bearer',
-        'token': 'customer-token-123',
-        'expires_at': '2026-12-27T10:00:00.000000Z',
-        'user': {'id': 42, 'name': 'Bilal Mehmood'},
-        'customer': {'id': 'cust-1', 'customer_number': '2026-0012'},
-      });
-      expect(response.hasToken, isTrue);
-      expect(response.token, 'customer-token-123');
-      expect(response.customerId, '42');
-      expect(response.customerName, 'Bilal Mehmood');
-      expect(response.customerNumber, '2026-0012');
-    });
-
-    test('a response with no token is not a session', () {
-      final response = CustomerLoginResponse.fromJson({
-        'message': 'The provided credentials are incorrect.',
-      });
-      expect(response.hasToken, isFalse);
     });
   });
 

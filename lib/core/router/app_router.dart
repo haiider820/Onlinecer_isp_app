@@ -6,8 +6,6 @@ import '../../features/device_scan/presentation/scanner_home_screen.dart';
 import '../../features/device_scan/presentation/scanner_login_screen.dart';
 import '../../features/field_payments/presentation/collect_payment_screen.dart';
 import '../../features/field_payments/presentation/collection_requests_screen.dart';
-import '../../features/field_payments/presentation/customer_login_screen.dart';
-import '../../features/field_payments/presentation/customer_portal_screen.dart';
 import '../../features/field_payments/presentation/customer_search_screen.dart';
 import '../../features/field_payments/presentation/field_payments_home_screen.dart';
 import '../../features/closing/presentation/closing_list_screen.dart';
@@ -97,13 +95,6 @@ abstract final class Routes {
   /// fallback). Not the guarded installation list: see
   /// PendingAuthorizationListScreen for why this is a separate route.
   static const pendingAuthorization = '/requests/pending-authorization';
-
-  /// Customer login + portal (D26 — customer receipt view). A separate
-  /// session (`customer.*` keys) with its own login screen, like the
-  /// scanner login: a customer session goes to the portal, never to the
-  /// employee dashboard.
-  static const customerLogin = '/customer-login';
-  static const customerPortal = '/customer/portal';
 
   /// Field Payments collector flow (D26): home, customer search, collect
   /// form, collection requests. Employee session only, and the dashboard
@@ -216,26 +207,21 @@ GoRouter buildAppRouter({required SecureStorage storage}) {
       }
       final loggedIn = await storage.isLoggedIn();
       final scannerLoggedIn = await storage.isScannerLoggedIn();
-      final customerLoggedIn = await storage.isCustomerLoggedIn();
       final onLogin = state.matchedLocation == Routes.login;
       final onScannerLogin = state.matchedLocation == Routes.scannerLogin;
       final onScannerHome = state.matchedLocation == Routes.scannerHome;
-      final onCustomerLogin = state.matchedLocation == Routes.customerLogin;
-      final onCustomerPortal = state.matchedLocation == Routes.customerPortal;
 
-      // No session at all: only the three login screens are reachable.
-      if (!loggedIn && !scannerLoggedIn && !customerLoggedIn) {
-        return (onLogin || onScannerLogin || onCustomerLogin)
-            ? null
-            : Routes.login;
+      // No session at all: only the two login screens are reachable.
+      if (!loggedIn && !scannerLoggedIn) {
+        return (onLogin || onScannerLogin) ? null : Routes.login;
       }
       // Staff login while a session already exists goes to that session's
-      // home (employee → dashboard, scanner-only → scanner home,
-      // customer-only → customer portal).
+      // home (employee → dashboard, scanner-only → scanner home). With
+      // no session at all, stay on the login form.
       if (onLogin) {
         if (loggedIn) return Routes.dashboard;
         if (scannerLoggedIn) return Routes.scannerHome;
-        return Routes.customerPortal;
+        return null;
       }
       // Scanner login is ALWAYS reachable: never bounce away from it here.
       // The two logins are independent entry points for two independent
@@ -257,34 +243,16 @@ GoRouter buildAppRouter({required SecureStorage storage}) {
       if (onScannerLogin) {
         return null;
       }
-      // Customer login is ALWAYS reachable, mirroring the scanner login:
-      // the form is only ever reached by an explicit tap on the
-      // "Customer login? Sign in here" link, and an employee-signed-in
-      // user must still be able to reach it (the customer session is
-      // independent — signing in as a customer never touches the
-      // employee token). The screen itself is the gate: its _tryRestore
-      // forwards a live customer session to the portal, otherwise it
-      // shows the form.
-      if (onCustomerLogin) {
-        return null;
-      }
       // Scanner home needs a scanner session only — an employee-only
-      // session goes to the dashboard instead of the scanner home, and a
-      // customer-only session goes to the portal.
+      // session goes to the dashboard instead of the scanner home.
       if (onScannerHome && !scannerLoggedIn) {
-        return loggedIn ? Routes.dashboard : Routes.customerPortal;
-      }
-      // Customer portal needs a customer session only — anyone without
-      // one signs in as a customer (the employee token is untouched).
-      if (onCustomerPortal && !customerLoggedIn) {
-        return Routes.customerLogin;
+        return loggedIn ? Routes.dashboard : Routes.login;
       }
       // Employee routes need the employee session: a scanner-only session
-      // belongs on the scanner home, a customer-only session on the
-      // customer portal, not the dashboard.
+      // belongs on the scanner home, not the dashboard.
       if (!loggedIn) {
         if (scannerLoggedIn) return Routes.scannerHome;
-        return Routes.customerPortal;
+        return Routes.login;
       }
       return null;
     },
@@ -298,14 +266,6 @@ GoRouter buildAppRouter({required SecureStorage storage}) {
       GoRoute(
         path: Routes.scannerHome,
         builder: (context, state) => const ScannerHomeScreen(),
-      ),
-      GoRoute(
-        path: Routes.customerLogin,
-        builder: (context, state) => const CustomerLoginScreen(),
-      ),
-      GoRoute(
-        path: Routes.customerPortal,
-        builder: (context, state) => const CustomerPortalScreen(),
       ),
       // Field Payments collector flow (D26) — employee session only
       // (redirect above); the dashboard tile is additionally gated on the

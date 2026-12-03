@@ -45,17 +45,6 @@ class SecureStorage {
   // a previous employee's permissions.
   static const _kPermissions = 'employee.permissions';
 
-  // Customer-portal session keys (D26): a third independent session that
-  // must NEVER share keys with the employee or scanner session. Customer
-  // login must never overwrite the employee token, and employee/scanner
-  // logout must never wipe these (and vice versa).
-  static const _kCustomerToken = 'customer.token';
-  static const _kCustomerTokenType = 'customer.token_type';
-  static const _kCustomerExpiresAt = 'customer.expires_at';
-  static const _kCustomerId = 'customer.customer_id';
-  static const _kCustomerName = 'customer.customer_name';
-  static const _kCustomerNumber = 'customer.customer_number';
-
   /// Every key owned by the employee session. [clearSession] deletes exactly
   /// these — never `deleteAll()`, which would also wipe `scanner.*` keys and
   /// `ui.theme_mode`.
@@ -82,16 +71,6 @@ class SecureStorage {
     _kScannerExpiresAt,
     _kScannerAccountId,
     _kScannerAccountName,
-  ];
-
-  /// Every key owned by the customer-portal session (D26).
-  static const _customerKeys = <String>[
-    _kCustomerToken,
-    _kCustomerTokenType,
-    _kCustomerExpiresAt,
-    _kCustomerId,
-    _kCustomerName,
-    _kCustomerNumber,
   ];
 
   /// Persists the `functional_team_types` list (D18) as JSON. A `null` list
@@ -274,79 +253,6 @@ class SecureStorage {
   /// theme choice are untouched.
   Future<void> clearScannerSession() async {
     for (final key in _scannerKeys) {
-      await _storage.delete(key: key);
-    }
-  }
-
-  // Customer-portal session (D26 — mirrors the scanner session above,
-  // own keys only).
-
-  Future<void> saveCustomerSession({
-    required String token,
-    required String tokenType,
-    required String? expiresAt,
-    required String? customerId,
-    required String? customerName,
-    required String? customerNumber,
-  }) async {
-    await _storage.write(key: _kCustomerToken, value: token);
-    await _storage.write(key: _kCustomerTokenType, value: tokenType);
-    if (expiresAt != null) await _storage.write(key: _kCustomerExpiresAt, value: expiresAt);
-    if (customerId != null) {
-      await _storage.write(key: _kCustomerId, value: customerId);
-    } else {
-      await _storage.delete(key: _kCustomerId);
-    }
-    if (customerName != null) {
-      await _storage.write(key: _kCustomerName, value: customerName);
-    } else {
-      await _storage.delete(key: _kCustomerName);
-    }
-    if (customerNumber != null) {
-      await _storage.write(key: _kCustomerNumber, value: customerNumber);
-    } else {
-      await _storage.delete(key: _kCustomerNumber);
-    }
-  }
-
-  Future<String?> getCustomerToken() => _storage.read(key: _kCustomerToken);
-  Future<String?> getCustomerTokenType() => _storage.read(key: _kCustomerTokenType);
-  Future<String?> getCustomerExpiresAt() => _storage.read(key: _kCustomerExpiresAt);
-  Future<String?> getCustomerId() => _storage.read(key: _kCustomerId);
-  Future<String?> getCustomerName() => _storage.read(key: _kCustomerName);
-  Future<String?> getCustomerNumber() => _storage.read(key: _kCustomerNumber);
-
-  /// True when a customer bearer token exists but its persisted expiry has
-  /// passed (D3 rule, mirrored from the employee/scanner sessions).
-  Future<bool> hasExpiredCustomerToken() async {
-    final raw = await getCustomerExpiresAt();
-    if (raw == null) return false;
-    final expiry = DateTime.tryParse(raw);
-    if (expiry == null) return false;
-    return expiry.isBefore(DateTime.now().toUtc());
-  }
-
-  /// True when a customer bearer token exists AND its persisted expiry has
-  /// not passed. An expired token is not a live session.
-  Future<bool> isCustomerLoggedIn() async {
-    final token = await getCustomerToken();
-    if (token == null) return false;
-    return !(await hasExpiredCustomerToken());
-  }
-
-  /// Round-trip persistence check for the customer session (mirror of
-  /// [verifyScannerSessionPersistence]).
-  Future<void> verifyCustomerSessionPersistence() async {
-    final token = await getCustomerToken();
-    if (token == null || token.isEmpty) {
-      throw const SessionPersistenceException();
-    }
-  }
-
-  /// Deletes ONLY the customer session keys. The employee session, the
-  /// scanner session and the theme choice are untouched.
-  Future<void> clearCustomerSession() async {
-    for (final key in _customerKeys) {
       await _storage.delete(key: key);
     }
   }

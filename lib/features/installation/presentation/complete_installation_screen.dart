@@ -103,8 +103,9 @@ class CompleteInstallationFormState
   /// Selected FAT node id; sent as `connection_fat_node_id`.
   String? _fatNodeId;
 
-  /// Inline error under the wire stepper (the stepper only writes valid
-  /// values; this is defensive for programmatic/legacy controller content).
+  /// Inline error under the wire stepper (the stepper's formatter only
+  /// allows digits + one dot; this is defensive for programmatic/legacy
+  /// controller content).
   String? _wireError;
 
   /// Inline error under the inventory section when a row has an item picked
@@ -507,12 +508,15 @@ class CompleteInstallationFormState
           _FieldTitle('Total wire used (m)'),
           const SizedBox(height: 8),
           WireStepper(
-            value: _wireController.text.trim().isEmpty
-                ? '0'
-                : _wireController.text.trim(),
+            controller: _wireController,
             unit: 'meters',
             onDecrement: () => _stepWire(-1),
             onIncrement: () => _stepWire(1),
+            onChanged: (_) {
+              // Typing clears the inline error (D28); submit re-validates
+              // the typed value before any network call.
+              if (_wireError != null) setState(() => _wireError = null);
+            },
           ),
           if (_wireError != null)
             Padding(

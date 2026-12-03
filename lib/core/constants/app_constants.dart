@@ -105,13 +105,6 @@ abstract final class Endpoints {
       '/field-payments/customers/$customerId/invoices';
   static String get fieldPaymentsCollect => '/field-payments/collect';
   static String get fieldPaymentsRequests => '/field-payments/requests';
-
-  // Customer portal (D26): customer login + receipt view. The portal
-  // endpoint needs the CUSTOMER token (ApiClient.customer), never the
-  // employee token — an employee token gets 403 "not linked to a
-  // customer profile".
-  static String get customerLogin => '/customer/login';
-  static String get customerPortal => '/customer/portal';
 }
 
 /// Backend status strings that drive per-team request queues. Each team's list

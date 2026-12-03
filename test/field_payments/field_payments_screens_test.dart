@@ -2,19 +2,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:isp_onlinecer/features/field_payments/data/customer_portal_repository.dart';
 import 'package:isp_onlinecer/features/field_payments/presentation/collection_requests_screen.dart';
-import 'package:isp_onlinecer/features/field_payments/presentation/customer_portal_providers.dart';
-import 'package:isp_onlinecer/features/field_payments/presentation/customer_portal_screen.dart';
 import 'package:isp_onlinecer/features/field_payments/presentation/customer_search_screen.dart';
 import 'package:isp_onlinecer/features/field_payments/presentation/field_payments_home_screen.dart';
 import 'package:isp_onlinecer/features/field_payments/presentation/field_payments_providers.dart';
 import 'package:isp_onlinecer/models/field_payment.dart';
 
-/// D26 screen tests: home / search / requests / portal render the real
-/// live shapes (fixtures from the 2026-12-02 live check). Provider
-/// overrides only — no network, no router (navigation targets are covered
-/// by the routing + gate tests).
+/// D26 screen tests: home / search / requests render the real live shapes
+/// (fixtures from the 2026-12-02 live check). Provider overrides only —
+/// no network, no router (navigation targets are covered by the routing +
+/// gate tests).
 
 const _home = FieldPaymentsHome(
   custodyMinor: 352500,
@@ -100,42 +97,6 @@ const _requestsPage = CollectionRequestsPage(
     ),
   ],
   total: 2,
-);
-
-const _portal = CustomerPortal(
-  latestInvoice: PayableInvoice(
-    id: 'inv-latest',
-    invoiceNumber: 'INV-000029',
-    status: 'UNPAID',
-    dueDate: '2026-12-08',
-    totalMinor: 350000,
-    balanceMinor: 350000,
-    amountDisplay: '3,500.00',
-  ),
-  latestPayment: CustomerPayment(
-    receiptNumber: 'REC-LIFVW0ESTH',
-    reference: 'COL-2026-0001',
-    amountMinor: 352500,
-    method: 'CASH',
-    status: 'APPROVED',
-    receivedAt: '2026-09-16T04:10:00.000000Z',
-    invoices: [
-      CustomerAllocatedInvoice(invoiceNumber: 'INV-00012', amountMinor: 352500),
-    ],
-  ),
-  recentPayments: [
-    CustomerPayment(
-      receiptNumber: 'REC-LIFVW0ESTH',
-      reference: 'COL-2026-0001',
-      amountMinor: 352500,
-      method: 'CASH',
-      status: 'APPROVED',
-      receivedAt: '2026-09-16T04:10:00.000000Z',
-      invoices: [
-        CustomerAllocatedInvoice(invoiceNumber: 'INV-00012', amountMinor: 352500),
-      ],
-    ),
-  ],
 );
 
 Future<void> _pump(
@@ -252,34 +213,6 @@ void main() {
       expect(find.text('Rejected: Wrong amount entered.'), findsOneWidget);
       expect(find.text('Approved'), findsOneWidget);
       expect(find.text('Rejected'), findsOneWidget);
-    });
-  });
-
-  group('CustomerPortalScreen', () {
-    testWidgets('latest invoice + receipt + recent payments render', (tester) async {
-      await _pump(
-        tester,
-        const CustomerPortalScreen(),
-        overrides: [
-          customerPortalProvider.overrideWith((ref) async => _portal),
-          customerSessionProvider.overrideWith(
-            (ref) async => const CustomerSession(
-              customerId: 'cust-1',
-              customerName: 'Bilal Mehmood',
-              customerNumber: '2026-0012',
-            ),
-          ),
-        ],
-      );
-
-      expect(find.text('Customer Portal'), findsOneWidget);
-      expect(find.text('Bilal Mehmood  •  2026-0012'), findsOneWidget);
-      expect(find.text('INV-000029'), findsOneWidget);
-      // The receipt number is the latest-payment hero text.
-      expect(find.text('REC-LIFVW0ESTH'), findsNWidgets(2));
-      expect(find.text('COL-2026-0001'), findsOneWidget);
-      expect(find.text('16 Sep 2026'), findsOneWidget);
-      expect(find.text('Applied to: INV-00012'), findsOneWidget);
     });
   });
 }

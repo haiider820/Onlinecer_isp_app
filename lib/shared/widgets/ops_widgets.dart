@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../core/theme/field_ops_design_tokens.dart';
 import 'status_badge.dart';
@@ -741,20 +742,45 @@ class FatPickerCard extends StatelessWidget {
 
 // ─── WireStepper ──────────────────────────────────────────────────────────
 
-/// Glove-friendly stepper input: − [ mono value + unit ] +
+/// Decimal-only input formatter: digits plus a single decimal point.
+/// An invalid edit (letters, a second dot, a minus) is rejected by keeping
+/// the previous value, so the field can never hold unparseable text. (A
+/// plain `FilteringTextInputFormatter.allow` with an anchored pattern would
+/// instead wipe the field on a rejected keystroke.)
+class _DecimalInputFormatter extends TextInputFormatter {
+  static final _decimal = RegExp(r'^\d*\.?\d*$');
+
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    return _decimal.hasMatch(newValue.text) ? newValue : oldValue;
+  }
+}
+
+/// Glove-friendly stepper input: − [ typeable mono value + unit ] +
+///
+/// The middle is a real text field (D28: Haider 2026-12-03 — the wire
+/// amount must be typeable, not − / + only) bound to the screen's
+/// controller, so the − / + buttons step from whatever was typed.
 class WireStepper extends StatelessWidget {
   const WireStepper({
     super.key,
-    required this.value,
+    required this.controller,
     required this.unit,
     required this.onDecrement,
     required this.onIncrement,
+    this.onChanged,
   });
 
-  final String value;
+  final TextEditingController controller;
   final String unit;
   final VoidCallback onDecrement;
   final VoidCallback onIncrement;
+
+  /// Fired on every typed change (the screen clears its inline wire error).
+  final ValueChanged<String>? onChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -793,11 +819,26 @@ class WireStepper extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(
-                  value,
+                TextField(
+                  controller: controller,
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  inputFormatters: [_DecimalInputFormatter()],
+                  textAlign: TextAlign.center,
+                  textInputAction: TextInputAction.done,
                   style: FieldOpsDesignTokens.dataLg.copyWith(
                     color: theme.colorScheme.onSurface,
                   ),
+                  decoration: InputDecoration(
+                    hintText: '0',
+                    hintStyle: FieldOpsDesignTokens.dataLg.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                    border: InputBorder.none,
+                    isDense: true,
+                    contentPadding: EdgeInsets.zero,
+                  ),
+                  onChanged: onChanged,
                 ),
                 Text(
                   unit.toUpperCase(),

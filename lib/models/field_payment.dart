@@ -1,14 +1,15 @@
 import '../shared/formatting/format_minor_price.dart';
 
-/// Mobile Customer Payment and Receipt API models (D26).
+/// Mobile Customer Payment and Receipt API models (D26, collector half
+/// only — the customer login/portal half was removed in D27: the backend
+/// developer confirmed there is no customer login or dashboard).
 ///
 /// Hand-written lenient parsing (like [OltProfiles], no codegen): the
 /// endpoint shapes below were verified live on 2026-12-02, but the
-/// collect + customer-login responses were NOT seen live (a collect is a
-/// write, and no customer credentials exist) — so every field is optional
-/// and every wrong-typed value degrades to null instead of throwing.
-/// Money is in minor units on the wire (`balance_minor`); display uses the
-/// server's `*_display` string when present, otherwise
+/// collect response was NOT seen live (a collect is a write) — so every
+/// field is optional and every wrong-typed value degrades to null instead
+/// of throwing. Money is in minor units on the wire (`balance_minor`);
+/// display uses the server's `*_display` string when present, otherwise
 /// [formatMinorPrice] ("Rs X,XXX", the app convention, no decimals).
 
 /// Payment methods accepted by `POST /field-payments/collect`.
@@ -87,8 +88,8 @@ class FieldPaymentCustomer {
   }
 }
 
-/// One payable invoice: the search result, the per-customer list, and the
-/// portal's latest invoice all share this shape.
+/// One payable invoice: the search result and the per-customer list share
+/// this shape.
 class PayableInvoice {
   const PayableInvoice({
     required this.id,
@@ -314,155 +315,6 @@ class CollectionRequestsPage {
           .whereType<CollectionRequest>()
           .toList(growable: false),
       total: _integer(meta?['total']),
-    );
-  }
-}
-
-/// One invoice a portal payment was allocated to (shape per spec §"Customer
-/// receipt view": the payment exposes "the invoices to which it was
-/// allocated" — parsed leniently, both object and bare-string rows).
-class CustomerAllocatedInvoice {
-  const CustomerAllocatedInvoice({this.invoiceNumber, this.amountMinor});
-
-  final String? invoiceNumber;
-  final int? amountMinor;
-
-  static CustomerAllocatedInvoice? fromJsonOrNull(Object? value) {
-    if (value is String) {
-      return CustomerAllocatedInvoice(invoiceNumber: value);
-    }
-    if (value is! Map) return null;
-    final map = Map<String, dynamic>.from(value);
-    return CustomerAllocatedInvoice(
-      invoiceNumber:
-          _string(map['invoice_number']) ?? _string(map['number']),
-      amountMinor: _integer(map['amount_minor']),
-    );
-  }
-}
-
-/// One payment on the customer portal: receipt number, reference, amount,
-/// method, status, received time, allocated invoices.
-class CustomerPayment {
-  const CustomerPayment({
-    this.receiptNumber,
-    this.reference,
-    this.amountMinor,
-    this.amountDisplay,
-    this.method,
-    this.status,
-    this.receivedAt,
-    this.invoices = const [],
-  });
-
-  final String? receiptNumber;
-  final String? reference;
-  final int? amountMinor;
-  final String? amountDisplay;
-  final String? method;
-  final String? status;
-  final String? receivedAt;
-  final List<CustomerAllocatedInvoice> invoices;
-
-  String get displayAmount {
-    if (amountDisplay != null && amountDisplay!.isNotEmpty) {
-      return amountDisplay!;
-    }
-    final amount = amountMinor;
-    if (amount == null) return '—';
-    return formatMinorPrice(amount);
-  }
-
-  static CustomerPayment? fromJsonOrNull(Map<String, dynamic>? json) {
-    if (json == null) return null;
-    return CustomerPayment(
-      receiptNumber: _string(json['receipt_number']),
-      reference: _string(json['reference']),
-      amountMinor: _integer(json['amount_minor']),
-      amountDisplay: _string(json['amount_display']),
-      method: _string(json['method']),
-      status: _string(json['status']),
-      receivedAt: _string(json['received_at']),
-      invoices: json['invoices'] is List
-          ? (json['invoices'] as List)
-              .map(CustomerAllocatedInvoice.fromJsonOrNull)
-              .whereType<CustomerAllocatedInvoice>()
-              .toList(growable: false)
-          : const [],
-    );
-  }
-}
-
-/// `GET /customer/portal` (shape per spec — NOT seen live: no customer
-/// credentials exist, so every field is optional and the parse never
-/// throws).
-class CustomerPortal {
-  const CustomerPortal({
-    this.latestInvoice,
-    this.latestPayment,
-    this.recentPayments = const [],
-  });
-
-  final PayableInvoice? latestInvoice;
-  final CustomerPayment? latestPayment;
-  final List<CustomerPayment> recentPayments;
-
-  factory CustomerPortal.fromJson(Map<String, dynamic> json) {
-    final map = _dataOrSelf(json);
-    return CustomerPortal(
-      latestInvoice: PayableInvoice.fromJsonOrNull(_map(map['latest_invoice'])),
-      latestPayment: CustomerPayment.fromJsonOrNull(_map(map['latest_payment'])),
-      recentPayments: _list(map['recent_payments'])
-          .map(CustomerPayment.fromJsonOrNull)
-          .whereType<CustomerPayment>()
-          .toList(growable: false),
-    );
-  }
-}
-
-/// `POST /customer/login` response (shape NOT seen live — parsed like the
-/// employee login: token at the top level, identity under `user` or
-/// `customer` or `data`). A missing/empty token means the login did not
-/// produce a session.
-class CustomerLoginResponse {
-  const CustomerLoginResponse({
-    this.token,
-    this.tokenType,
-    this.expiresAt,
-    this.customerId,
-    this.customerName,
-    this.customerNumber,
-  });
-
-  final String? token;
-  final String? tokenType;
-  final String? expiresAt;
-  final String? customerId;
-  final String? customerName;
-  final String? customerNumber;
-
-  bool get hasToken => token != null && token!.isNotEmpty;
-
-  factory CustomerLoginResponse.fromJson(Map<String, dynamic> json) {
-    final map = json;
-    final data = _map(map['data']);
-    final user = _map(map['user']) ?? _map(data?['user']);
-    final customer = _map(map['customer']) ?? _map(data?['customer']);
-    final id = _string(map['id']) ??
-        _string(user?['id']) ??
-        _string(customer?['id']) ??
-        _string(data?['id']);
-    return CustomerLoginResponse(
-      token: _string(map['token']) ?? _string(data?['token']),
-      tokenType: _string(map['token_type']) ?? _string(data?['token_type']),
-      expiresAt: _string(map['expires_at']) ?? _string(data?['expires_at']),
-      customerId: id,
-      customerName: _string(user?['name']) ??
-          _string(customer?['name']) ??
-          _string(map['name']) ??
-          _string(data?['name']),
-      customerNumber: _string(customer?['customer_number']) ??
-          _string(data?['customer_number']),
     );
   }
 }
